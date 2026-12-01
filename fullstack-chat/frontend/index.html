@@ -13,17 +13,7 @@
          stack, so the app renders identically offline / air-gapped. -->
 
     <!-- No-flash theme init: set data-theme before first paint. -->
-    <script>
-      (function () {
-        try {
-          var t = localStorage.getItem('moses-theme');
-          if (t !== 'light' && t !== 'dark') {
-            t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-          }
-          document.documentElement.setAttribute('data-theme', t);
-        } catch (e) {}
-      })();
-    </script>
+    <script src="./theme-init.js"></script>
     <!--
       CHAT-pswm.2/.9 — Moses iframe SDK. Provides window.moses.actions.invoke(actionId, vars).
       The SDK POSTs to /__moses/invoke on THIS app's own backend (see

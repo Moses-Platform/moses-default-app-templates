@@ -125,7 +125,7 @@ done
 EXPECTED_GOLANG_TAG="golang:1.27.4-alpine3.24"
 EXPECTED_ALPINE_TAG="alpine:3.24.4"
 EXPECTED_NODE_TAG="node:26.13.1-alpine3.24"
-EXPECTED_NGINX_TAG="nginx:1.30.7-alpine3.24"
+EXPECTED_NGINX_TAG="nginx:1.30.8-alpine3.24"
 
 for df in $(find . -maxdepth 4 -name Dockerfile -not -path './node_modules/*' -not -path '*/.template-clean/*' 2>/dev/null); do
   # Compare every literal image token, not a regex/prefix. Accept optional

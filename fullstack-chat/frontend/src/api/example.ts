@@ -23,7 +23,7 @@
  * src/moses/invoke.ts for that.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchAPI } from './client';
+import { asList, fetchAPI } from './client';
 
 // ---- Transport (belongs in client.ts) ------------------------------------
 //
@@ -43,7 +43,9 @@ export interface Thing {
   name: string;
 }
 
-export const getThings = (signal?: AbortSignal) => fetchAPI<{ things: Thing[] }>('api/v1/things', signal);
+// asList: a Go nil slice encodes as JSON `null`, not `[]` (see client.ts).
+export const getThings = (signal?: AbortSignal) =>
+  fetchAPI<{ things: Thing[] | null }>('api/v1/things', signal).then((r) => ({ things: asList(r.things) }));
 
 // This template ships READS only, so `mutateAPI` does not exist in client.ts
 // yet. A REST write needs it — this is the canonical write shape (identical to

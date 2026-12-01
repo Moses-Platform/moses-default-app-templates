@@ -28,6 +28,13 @@ export function getErrorMessage(e: unknown): string {
   return 'Unexpected error';
 }
 
+// A Go nil slice encodes as JSON `null`, not `[]`. Pass every list from an API
+// response through asList at the transport boundary so components can always
+// `.map` it — a crash on null renders a blank page.
+export function asList<T>(list: T[] | null | undefined): T[] {
+  return Array.isArray(list) ? list : [];
+}
+
 // Build a rich error from a non-2xx response, surfacing the server's body
 // (the Go backend uses meaningful JSON/plaintext bodies) instead of the
 // generic statusText.

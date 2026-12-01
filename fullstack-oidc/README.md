@@ -262,3 +262,16 @@ zero, negative or overflowing values fall back to that default; nginx startup
 logs `Invalid MOSES_MAX_BODY_BYTES; using default 1048576`. With standalone
 containers, pass the same environment value to both containers. Keep the cap
 within the outer ingress limit; smaller endpoint-specific limits still apply.
+
+## Security headers, tests and error handling (generated-app rules)
+
+- **Default CSP, no third-party requests.** The nginx config emits `default-src 'self'; script-src 'self'; style-src 'self'; ...` with `frame-ancestors` still driven by `MOSES_EMBEDDING_*`; the theme bootstrap is the external `public/theme-init.js` (no inline script/style). Add new origins deliberately
+  (`MOSES_CSP_EXTRA_CONNECT_SRC`, or the policy block in `entrypoint.sh`); never add
+  CDN scripts, web fonts or analytics - vendor assets under `public/`.
+- **Tests are declared** in `moses-app.config.json` -> `validation.commands`; keep them
+  passing and extend them with your code.
+- **Error boundary:** `src/components/ErrorBoundary.tsx` wraps the app in `main.tsx`
+  (render errors show a readable fallback instead of a blank page).
+- **Empty lists are `[]`, not `null`:** use `asList()` from `src/api/client.ts` on every list
+  you read from the API, and return empty slices from Go handlers.
+- **OIDC:** the identity-provider origin (from `MOSES_OIDC_ISSUER`) is added to `connect-src`, `frame-src` and `form-action` automatically; the silent-SSO iframe needs it. `/api/v1/me` always returns `roles: []` (never `null`).

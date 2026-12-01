@@ -23,10 +23,14 @@ func TestWithEmbeddingHeaders_AlwaysEmitsCSP(t *testing.T) {
 	if csp == "" {
 		t.Fatalf("expected Content-Security-Policy header, got empty")
 	}
-	// The api default is "denied" → frame-ancestors 'none'.
-	want := "frame-ancestors 'none'"
+	// An API serves JSON only: nothing it returns may load or run anything
+	// (default-src 'none'), and the api default framing is "denied".
+	want := "default-src 'none'; frame-ancestors 'none'"
 	if csp != want {
 		t.Errorf("CSP header = %q, want %q", csp, want)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 	}
 }
 

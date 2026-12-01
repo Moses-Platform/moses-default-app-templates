@@ -51,8 +51,10 @@ var resolvedEmbeddingPolicy = func() embeddingPolicy {
 	}
 }()
 
-// WithEmbeddingHeaders attaches Content-Security-Policy: frame-ancestors
-// (and X-Frame-Options for the strict "denied" case) to every response.
+// WithEmbeddingHeaders attaches Content-Security-Policy (default-src 'none' +
+// the framing policy's frame-ancestors; an API response never needs to load
+// anything), X-Content-Type-Options and, for the strict "denied" case,
+// X-Frame-Options to every response.
 //
 // Unlike browser-rendered HTML responses, API/JSON responses are never
 // framed — but emitting the headers is harmless and gives security
@@ -61,11 +63,12 @@ var resolvedEmbeddingPolicy = func() embeddingPolicy {
 // we attach unconditionally.
 func WithEmbeddingHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		policy := "frame-ancestors " + resolvedEmbeddingPolicy.cspFrameAncestors
+		policy := "default-src 'none'; frame-ancestors " + resolvedEmbeddingPolicy.cspFrameAncestors
 		if resolvedEmbeddingPolicy.reportURI != "" {
 			policy += "; report-uri " + resolvedEmbeddingPolicy.reportURI
 		}
 		w.Header().Set("Content-Security-Policy", policy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if resolvedEmbeddingPolicy.xFrameOptions != "" {
 			w.Header().Set("X-Frame-Options", resolvedEmbeddingPolicy.xFrameOptions)
 		}

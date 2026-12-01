@@ -386,3 +386,15 @@ and renders nginx's `client_max_body_size`, defaulting to **1048576 bytes
 and log `Invalid MOSES_MAX_BODY_BYTES; using default 1048576`. If you add a Go
 backend, give it the same environment value and keep both caps within the
 outer ingress limit.
+
+## Security headers, tests and error handling (generated-app rules)
+
+- **Default CSP, no third-party requests.** The nginx config emits `default-src 'self'; script-src 'self'; style-src 'self'; ...` with `frame-ancestors` still driven by `MOSES_EMBEDDING_*`; the theme bootstrap is the external `public/theme-init.js` (no inline script/style). Add new origins deliberately
+  (`MOSES_CSP_EXTRA_CONNECT_SRC`, or the policy block in `entrypoint.sh`); never add
+  CDN scripts, web fonts or analytics - vendor assets under `public/`.
+- **Tests are declared** in `moses-app.config.json` -> `validation.commands`; keep them
+  passing and extend them with your code.
+- **Error boundary:** `src/components/ErrorBoundary.tsx` wraps the app in `main.tsx`
+  (render errors show a readable fallback instead of a blank page).
+- **Empty lists are `[]`, not `null`:** use `asList()` from `src/api/client.ts` on every list
+  you read from the API, and return empty slices from Go handlers.

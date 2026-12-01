@@ -24,4 +24,8 @@ done
 for d in fullstack-simple/frontend fullstack-showcase/frontend fullstack-chat/frontend fullstack-oidc/frontend; do
   diff -u <(sed -n '/^# BEGIN shared request body limit/,/^# END shared request body limit/p' frontend-template/entrypoint.sh) <(sed -n '/^# BEGIN shared request body limit/,/^# END shared request body limit/p' "$d/entrypoint.sh")
 done
+# The default Content-Security-Policy block is identical in every frontend entrypoint.
+for d in fullstack-simple/frontend fullstack-showcase/frontend fullstack-chat/frontend fullstack-oidc/frontend; do
+  diff -u <(sed -n '/^# BEGIN shared content security policy/,/^# END shared content security policy/p' frontend-template/entrypoint.sh) <(sed -n '/^# BEGIN shared content security policy/,/^# END shared content security policy/p' "$d/entrypoint.sh")
+done
 echo 'All vendored runtime middleware, tests and body-limit validation are in sync.'

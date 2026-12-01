@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -358,6 +359,7 @@ type embeddingPolicy struct {
 	cspFrameAncestors string
 	xFrameOptions     string // "" -> omit header
 	reportURI         string
+	extraConnectSrc   string // MOSES_CSP_EXTRA_CONNECT_SRC, space-separated origins
 }
 
 var resolvedEmbeddingPolicy = func() embeddingPolicy {
@@ -367,19 +369,44 @@ var resolvedEmbeddingPolicy = func() embeddingPolicy {
 	}
 	allowed := os.Getenv("MOSES_EMBEDDING_ALLOWED_ANCESTORS")
 	report := os.Getenv("MOSES_EMBEDDING_REPORT_URI")
+	extra := os.Getenv("MOSES_CSP_EXTRA_CONNECT_SRC")
 
 	switch framing {
 	case "public":
-		return embeddingPolicy{cspFrameAncestors: "*", reportURI: report}
+		return embeddingPolicy{cspFrameAncestors: "*", reportURI: report, extraConnectSrc: extra}
 	case "denied":
-		return embeddingPolicy{cspFrameAncestors: "'none'", xFrameOptions: "DENY", reportURI: report}
+		return embeddingPolicy{cspFrameAncestors: "'none'", xFrameOptions: "DENY", reportURI: report, extraConnectSrc: extra}
 	default: // moses-only
 		if allowed == "" {
 			allowed = "'self'"
 		}
-		return embeddingPolicy{cspFrameAncestors: allowed, reportURI: report}
+		return embeddingPolicy{cspFrameAncestors: allowed, reportURI: report, extraConnectSrc: extra}
 	}
 }()
+
+// originRE matches a plain scheme://host[:port] origin — the only shape allowed
+// into the Content-Security-Policy from configuration.
+var originRE = regexp.MustCompile(`^(https?|wss?)://[A-Za-z0-9.-]+(:[0-9]+)?$`)
+
+// buildCSP is the default Content-Security-Policy for this app: same-origin
+// only, no inline script or style, no third-party requests. frame-ancestors is
+// driven by MOSES_EMBEDDING_*. To call another origin, add it DELIBERATELY via
+// MOSES_CSP_EXTRA_CONNECT_SRC (connect-src only) or edit this function.
+func buildCSP(frameAncestors, reportURI, extraConnectSrc string) string {
+	connect := "'self'"
+	for _, o := range strings.Fields(extraConnectSrc) {
+		if originRE.MatchString(o) {
+			connect += " " + o
+		}
+	}
+	policy := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+		"font-src 'self'; connect-src " + connect + "; object-src 'none'; base-uri 'self'; form-action 'self'; " +
+		"frame-ancestors " + frameAncestors
+	if reportURI != "" {
+		policy += "; report-uri " + reportURI
+	}
+	return policy
+}
 
 // withEmbeddingHeaders attaches Content-Security-Policy: frame-ancestors
 // (and optionally X-Frame-Options for the strict "denied" case) to HTML
@@ -394,11 +421,10 @@ func withEmbeddingHeaders(next http.Handler) http.Handler {
 		// practice this template's mux serves index.html / static at
 		// the prefix and JSON at /api/* — for JSON the spec is silent
 		// (no harm).
-		policy := "frame-ancestors " + resolvedEmbeddingPolicy.cspFrameAncestors
-		if resolvedEmbeddingPolicy.reportURI != "" {
-			policy += "; report-uri " + resolvedEmbeddingPolicy.reportURI
-		}
+		policy := buildCSP(resolvedEmbeddingPolicy.cspFrameAncestors, resolvedEmbeddingPolicy.reportURI, resolvedEmbeddingPolicy.extraConnectSrc)
 		w.Header().Set("Content-Security-Policy", policy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		if resolvedEmbeddingPolicy.xFrameOptions != "" {
 			w.Header().Set("X-Frame-Options", resolvedEmbeddingPolicy.xFrameOptions)
 		}

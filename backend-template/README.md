@@ -422,3 +422,9 @@ another verified authentication mechanism for protected features. Public
 health checks remain anonymous. The default body cap is 1 MiB; override
 `MOSES_MAX_BODY_BYTES` with a positive byte count and handle
 `*http.MaxBytesError` as 413 before side effects.
+
+## Security headers, tests and error handling (generated-app rules)
+
+- **API responses carry `Content-Security-Policy: default-src 'none'; frame-ancestors ...`** (framing from `MOSES_EMBEDDING_*`) and `X-Content-Type-Options: nosniff`; an API never needs to load anything.
+- **Tests are declared** in `moses-app.config.json` -> `validation.commands` (`go vet`, `go test ./...`); keep them passing.
+- **Empty lists are `[]`, not `null`:** return empty slices (`[]T{}`) from handlers - a nil slice encodes as `null` and crashes SPAs that `.map` it.

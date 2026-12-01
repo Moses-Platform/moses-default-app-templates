@@ -41,7 +41,7 @@ RUN VITE_MOSES_CHART_ID="$VITE_MOSES_CHART_ID" \
     sh -c 'npx tsc -p tsconfig.build.json && npx vite build'
 
 # --- Runtime ------------------------------------------------------------
-FROM nginx:1.30.7-alpine3.24
+FROM nginx:1.30.8-alpine3.24
 
 # CHAT-pbup: nginx config is rendered at container start by entrypoint.sh
 # from MOSES_EMBEDDING_FRAMING + MOSES_EMBEDDING_ALLOWED_ANCESTORS so a

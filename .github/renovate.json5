@@ -197,7 +197,7 @@ vendored twin fails the drift gate.',
     //   3. `bash tests/test_template_parity.sh` must still report 0 failed.
     // Same procedure for alpine (EXPECTED_ALPINE_TAG).
     // Node and nginx are now also parity-pinned (rules 5 and 15):
-    //   node:26.13.1-alpine3.24, nginx:1.30.7-alpine3.24 in five Dockerfiles;
+    //   node:26.13.1-alpine3.24, nginx:1.30.8-alpine3.24 in five Dockerfiles;
     //   EXPECTED_NODE_TAG and EXPECTED_NGINX_TAG in the parity test.
     // Node additionally updates .node-version, which every setup-node CI step
     // reads via node-version-file. Keep these files together in a manual bump.

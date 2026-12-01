@@ -183,6 +183,24 @@ func TestEnforceTenantMatch_StrictCheckDisabled(t *testing.T) {
 	}
 }
 
+const wantDefaultCSPPrefix = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+	"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+
+// MOSES_CSP_EXTRA_CONNECT_SRC adds origins to connect-src only, and only when
+// each entry is a plain scheme://host[:port] origin — nothing else may reach a
+// header value.
+func TestBuildCSPExtraConnectSources(t *testing.T) {
+	got := buildCSP("'none'", "", "https://api.example.com 'unsafe-inline' https://x.example;evil ftp://nope wss://ws.example.com:8443")
+	if !strings.Contains(got, "connect-src 'self' https://api.example.com wss://ws.example.com:8443;") {
+		t.Errorf("valid origins missing from connect-src: %q", got)
+	}
+	for _, bad := range []string{"unsafe-inline", "evil", "ftp://"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("invalid entry %q reached the policy: %q", bad, got)
+		}
+	}
+}
+
 // CHAT-pbup: TestEmbeddingHeadersMiddleware verifies that withEmbeddingHeaders
 // emits Content-Security-Policy: frame-ancestors per the resolved policy
 // AND that X-Frame-Options is only emitted for "denied". The package-level
@@ -235,8 +253,22 @@ func TestEmbeddingHeadersMiddleware(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			gotCSP := w.Header().Get("Content-Security-Policy")
-			if gotCSP != tc.wantCSP {
-				t.Errorf("CSP got=%q want=%q", gotCSP, tc.wantCSP)
+			// Default policy (same-origin only, no inline script) first, then the
+			// MOSES_EMBEDDING_*-driven frame-ancestors (+ report-uri) last.
+			if !strings.HasPrefix(gotCSP, wantDefaultCSPPrefix) {
+				t.Errorf("CSP missing the default policy: %q", gotCSP)
+			}
+			if !strings.HasSuffix(gotCSP, tc.wantCSP) {
+				t.Errorf("CSP got=%q want suffix=%q", gotCSP, tc.wantCSP)
+			}
+			if strings.Contains(gotCSP, "unsafe-") {
+				t.Errorf("CSP must not allow unsafe-inline/unsafe-eval: %q", gotCSP)
+			}
+			if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", w.Header().Get("X-Content-Type-Options"))
+			}
+			if w.Header().Get("Referrer-Policy") != "strict-origin-when-cross-origin" {
+				t.Errorf("Referrer-Policy = %q", w.Header().Get("Referrer-Policy"))
 			}
 			gotXFO := w.Header().Get("X-Frame-Options")
 			if tc.wantXFOpresent && gotXFO == "" {

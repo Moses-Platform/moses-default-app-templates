@@ -13,7 +13,7 @@
  * to your real resource, then delete this file (and src/example.tsx).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchAPI, mutateAPI } from './client';
+import { asList, fetchAPI, mutateAPI } from './client';
 
 // ---- Transport (belongs in client.ts) ------------------------------------
 //
@@ -36,7 +36,9 @@ export interface Thing {
   name: string;
 }
 
-export const getThings = (signal?: AbortSignal) => fetchAPI<{ things: Thing[] }>('api/v1/things', signal);
+// asList: a Go nil slice encodes as JSON `null`, not `[]` (see client.ts).
+export const getThings = (signal?: AbortSignal) =>
+  fetchAPI<{ things: Thing[] | null }>('api/v1/things', signal).then((r) => ({ things: asList(r.things) }));
 
 export const createThing = (input: { name: string }, signal?: AbortSignal) =>
   mutateAPI<Thing>('api/v1/things', 'POST', input, signal);

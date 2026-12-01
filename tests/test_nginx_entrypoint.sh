@@ -245,6 +245,84 @@ for tmpl in frontend-template fullstack-simple/frontend fullstack-showcase/front
   done
 done
 
+# ---------------------------------------------------------------------------
+# Default Content-Security-Policy for the generated app. Every CSP header the
+# rendered config emits (server level + the /assets/ block) must carry the full
+# policy, no inline/eval allowances, nothing third-party, and frame-ancestors
+# must stay driven by the MOSES_EMBEDDING_* variables.
+# ---------------------------------------------------------------------------
+csp_lines() { grep -E '^[[:space:]]*add_header Content-Security-Policy' "$1"; }
+
+for tmpl in frontend-template fullstack-simple/frontend fullstack-showcase/frontend fullstack-chat/frontend fullstack-oidc/frontend; do
+  out=$(mktemp)
+  render_template "${REPO_ROOT}/${tmpl}/nginx.conf" moses-only "https://moses.example.com" "/csp-report" "$out" / ''
+  n_csp=$(csp_lines "$out" | wc -l | tr -d ' ')
+  if [ "$n_csp" -lt 2 ]; then
+    echo "FAIL: $tmpl renders $n_csp CSP headers (expected server + /assets/ blocks)"; FAIL=$((FAIL + 1))
+  else
+    PASS=$((PASS + 1))
+  fi
+  for directive in "default-src 'self'" "script-src 'self'" "style-src 'self'" "img-src 'self' data: blob:" \
+                   "font-src 'self'" "connect-src 'self'" "object-src 'none'" "base-uri 'self'" "form-action 'self'" \
+                   "frame-ancestors https://moses.example.com" "report-uri /csp-report"; do
+    missing=$(csp_lines "$out" | grep -vF "$directive" | wc -l | tr -d ' ')
+    if [ "$missing" -ne 0 ]; then
+      echo "FAIL: $tmpl has a CSP header without: $directive"; FAIL=$((FAIL + 1))
+    else
+      PASS=$((PASS + 1))
+    fi
+  done
+  if csp_lines "$out" | grep -qE 'unsafe-inline|unsafe-eval'; then
+    echo "FAIL: $tmpl CSP allows unsafe-inline/unsafe-eval"; FAIL=$((FAIL + 1))
+  else
+    PASS=$((PASS + 1))
+  fi
+  # Nothing third-party by default: with frame-ancestors/report-uri removed, no scheme://host is left.
+  if csp_lines "$out" | sed -E 's/frame-ancestors [^;]*;//; s/report-uri [^;]*;//' | grep -qE 'https?://'; then
+    echo "FAIL: $tmpl default CSP names an external origin"; FAIL=$((FAIL + 1))
+  else
+    PASS=$((PASS + 1))
+  fi
+  grep -q 'X-Content-Type-Options nosniff' "$out" && grep -q 'Referrer-Policy' "$out" && PASS=$((PASS + 1)) || { echo "FAIL: $tmpl missing nosniff/Referrer-Policy"; FAIL=$((FAIL + 1)); }
+  rm -f "$out" "$out.log"
+done
+
+# The identity-provider origin comes from MOSES_OIDC_ISSUER (scheme://host[:port]
+# only, never the path) and widens form-action / connect-src / frame-src.
+out=$(mktemp)
+MOSES_OIDC_ISSUER="https://login.example.com:8443/realms/moses" \
+  render_template "${REPO_ROOT}/fullstack-oidc/frontend/nginx.conf" moses-only "" "" "$out" / ''
+for directive in "form-action 'self' https://login.example.com:8443;" "connect-src 'self' https://login.example.com:8443;" "frame-src 'self' https://login.example.com:8443;"; do
+  if csp_lines "$out" | grep -vqF "$directive"; then
+    echo "FAIL: oidc CSP missing IdP in: $directive"; FAIL=$((FAIL + 1))
+  else
+    PASS=$((PASS + 1))
+  fi
+done
+if csp_lines "$out" | grep -q '/realms'; then
+  echo "FAIL: oidc CSP leaked the issuer path"; FAIL=$((FAIL + 1))
+else
+  PASS=$((PASS + 1))
+fi
+rm -f "$out" "$out.log"
+
+# A hostile / malformed issuer or extra origin must never reach the nginx config.
+out=$(mktemp)
+MOSES_OIDC_ISSUER='https://idp.example.com"; add_header X-Pwn 1; "' \
+MOSES_CSP_EXTRA_CONNECT_SRC="https://api.example.com 'unsafe-inline' https://x.example;evil" \
+  render_template "${REPO_ROOT}/fullstack-oidc/frontend/nginx.conf" moses-only "" "" "$out" / ''
+if grep -q 'X-Pwn' "$out" || grep -q 'unsafe-inline' "$out" || grep -q 'evil' "$out"; then
+  echo "FAIL: hostile CSP input reached the rendered config"; FAIL=$((FAIL + 1))
+else
+  PASS=$((PASS + 1))
+fi
+if csp_lines "$out" | grep -qF "connect-src 'self' https://api.example.com;"; then
+  PASS=$((PASS + 1))
+else
+  echo "FAIL: valid MOSES_CSP_EXTRA_CONNECT_SRC origin dropped (or invalid one kept)"; csp_lines "$out" | head -2; FAIL=$((FAIL + 1))
+fi
+rm -f "$out" "$out.log"
+
 echo
 echo "Passed: $PASS  Failed: $FAIL"
 [ "$FAIL" -eq 0 ]

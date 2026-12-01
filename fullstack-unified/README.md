@@ -125,3 +125,9 @@ another verified authentication mechanism for protected features. Public
 health checks remain anonymous. The default body cap is 1 MiB; override
 `MOSES_MAX_BODY_BYTES` with a positive byte count and handle
 `*http.MaxBytesError` as 413 before side effects.
+
+## Security headers, tests and error handling (generated-app rules)
+
+- **Default CSP, no third-party requests.** `buildCSP` in `main.go` emits `default-src 'self'; script-src 'self'; style-src 'self'; ...` plus `frame-ancestors` from `MOSES_EMBEDDING_*`; the theme scripts are external (`static/theme-init.js`, `static/theme-toggle.js`) - no inline script/style. Add new origins deliberately (`MOSES_CSP_EXTRA_CONNECT_SRC` or `buildCSP`); vendor assets under `static/`.
+- **Tests are declared** in `moses-app.config.json` -> `validation.commands`.
+- **Empty lists are `[]`, not `null`:** return empty slices (`[]T{}`) from handlers.

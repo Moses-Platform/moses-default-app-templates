@@ -120,6 +120,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gettext-base
       - run: bash tests/test_nginx_entrypoint.sh
 
+  # Default-CSP compatibility: no third-party fetches, no inline script/style.
+  # Sources only here; run it after `npm run build` locally to scan dist/ too.
+  no-third-party:
+    name: contract (no third-party requests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: python3 tests/test_no_third_party.py
+
   template-parity:
     name: contract (template parity)
     runs-on: ubuntu-latest
