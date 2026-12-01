@@ -183,7 +183,7 @@ func TestEnforceTenantMatch_StrictCheckDisabled(t *testing.T) {
 	}
 }
 
-const wantDefaultCSPPrefix = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+const wantDefaultCSPPrefix = "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; " +
 	"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
 
 // MOSES_CSP_EXTRA_CONNECT_SRC adds origins to connect-src only, and only when
@@ -194,10 +194,39 @@ func TestBuildCSPExtraConnectSources(t *testing.T) {
 	if !strings.Contains(got, "connect-src 'self' https://api.example.com wss://ws.example.com:8443;") {
 		t.Errorf("valid origins missing from connect-src: %q", got)
 	}
-	for _, bad := range []string{"unsafe-inline", "evil", "ftp://"} {
+	if strings.Contains(strings.Split(strings.SplitAfter(got, "connect-src")[1], ";")[0], "unsafe-inline") {
+		t.Errorf("unsafe-inline reached connect-src: %q", got)
+	}
+	for _, bad := range []string{"evil", "ftp://"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("invalid entry %q reached the policy: %q", bad, got)
 		}
+	}
+}
+
+// Default mode is report-only: frame-ancestors (+ report-uri) stays in an ENFORCED
+// header (it is ignored in report-only); the rest of the policy goes in
+// Content-Security-Policy-Report-Only, with the same report target.
+func TestCSPModeReportOnlyIsDefault(t *testing.T) {
+	saved := resolvedEmbeddingPolicy
+	t.Cleanup(func() { resolvedEmbeddingPolicy = saved })
+	for _, mode := range []string{"", "report-only", "bogus"} {
+		resolvedEmbeddingPolicy = embeddingPolicy{cspFrameAncestors: "https://moses.example.com", reportURI: "/csp-report", cspMode: mode}
+		w := httptest.NewRecorder()
+		withEmbeddingHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		if got, want := w.Header().Get("Content-Security-Policy"), "frame-ancestors https://moses.example.com; report-uri /csp-report"; got != want {
+			t.Errorf("mode %q enforced CSP = %q, want %q", mode, got, want)
+		}
+		ro := w.Header().Get("Content-Security-Policy-Report-Only")
+		if !strings.HasPrefix(ro, wantDefaultCSPPrefix) || !strings.HasSuffix(ro, "report-uri /csp-report") || strings.Contains(ro, "frame-ancestors") {
+			t.Errorf("mode %q report-only CSP = %q", mode, ro)
+		}
+	}
+	resolvedEmbeddingPolicy = embeddingPolicy{cspFrameAncestors: "'self'", cspMode: "enforce"}
+	w := httptest.NewRecorder()
+	withEmbeddingHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	if w.Header().Get("Content-Security-Policy-Report-Only") != "" {
+		t.Error("enforce mode must not also send a report-only header")
 	}
 }
 
@@ -245,6 +274,7 @@ func TestEmbeddingHeadersMiddleware(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resolvedEmbeddingPolicy = tc.policy
+			resolvedEmbeddingPolicy.cspMode = "enforce"
 			h := withEmbeddingHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/html")
 				_, _ = io.WriteString(w, "<html></html>")
@@ -261,7 +291,7 @@ func TestEmbeddingHeadersMiddleware(t *testing.T) {
 			if !strings.HasSuffix(gotCSP, tc.wantCSP) {
 				t.Errorf("CSP got=%q want suffix=%q", gotCSP, tc.wantCSP)
 			}
-			if strings.Contains(gotCSP, "unsafe-") {
+			if strings.Contains(strings.ReplaceAll(gotCSP, "style-src-attr 'unsafe-inline'", ""), "unsafe-") {
 				t.Errorf("CSP must not allow unsafe-inline/unsafe-eval: %q", gotCSP)
 			}
 			if w.Header().Get("X-Content-Type-Options") != "nosniff" {

@@ -11,6 +11,9 @@ import (
 )
 
 func TestWithEmbeddingHeaders_AlwaysEmitsCSP(t *testing.T) {
+	saved := resolvedEmbeddingPolicy
+	t.Cleanup(func() { resolvedEmbeddingPolicy = saved })
+	resolvedEmbeddingPolicy.cspMode = "enforce"
 	handler := WithEmbeddingHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -46,5 +49,22 @@ func TestWithEmbeddingHeaders_DeniedSetsXFrameOptions(t *testing.T) {
 	xfo := rec.Header().Get("X-Frame-Options")
 	if xfo != "DENY" {
 		t.Errorf("X-Frame-Options = %q, want DENY for the api default", xfo)
+	}
+}
+
+// MOSES_CSP_MODE defaults to report-only: frame-ancestors stays ENFORCED in its
+// own header (ignored in report-only), default-src 'none' is reported only.
+func TestWithEmbeddingHeaders_ReportOnlyByDefault(t *testing.T) {
+	saved := resolvedEmbeddingPolicy
+	t.Cleanup(func() { resolvedEmbeddingPolicy = saved })
+	resolvedEmbeddingPolicy.cspMode = ""
+	resolvedEmbeddingPolicy.reportURI = "/csp-report"
+	rec := httptest.NewRecorder()
+	WithEmbeddingHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if got, want := rec.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'; report-uri /csp-report"; got != want {
+		t.Errorf("enforced CSP = %q, want %q", got, want)
+	}
+	if got, want := rec.Header().Get("Content-Security-Policy-Report-Only"), "default-src 'none'; report-uri /csp-report"; got != want {
+		t.Errorf("report-only CSP = %q, want %q", got, want)
 	}
 }

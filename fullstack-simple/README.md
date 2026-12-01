@@ -166,3 +166,26 @@ within the outer ingress limit; smaller endpoint-specific limits still apply.
   (render errors show a readable fallback instead of a blank page).
 - **Empty lists are `[]`, not `null`:** use `asList()` from `src/api/client.ts` on every list
   you read from the API, and return empty slices from Go handlers.
+
+## Content policy (CSP) troubleshooting
+
+Your app ships with a default Content-Security-Policy: it may load scripts, styles, images, fonts and
+make requests **only from its own origin**, with no inline `<script>` and no `<style>` blocks (inline
+`style="..."` attributes are allowed, because UI libraries set them). `frame-ancestors` (who may embed the
+app) is always enforced and driven by `MOSES_EMBEDDING_*`.
+
+- **Mode:** `MOSES_CSP_MODE=report-only` (the default in this release) only *reports* violations - nothing is
+  blocked. `MOSES_CSP_MODE=enforce` blocks them; it becomes the default in a later release. Set it on the
+  app container.
+- **See violations:** open the browser console (messages start with "Content Security Policy" /
+  "[Report Only]"). If `MOSES_EMBEDDING_REPORT_URI` is set, reports are also sent there.
+- **Add an origin deliberately:** `MOSES_CSP_EXTRA_CONNECT_SRC="https://api.example.com"` (space-separated
+  `scheme://host[:port]`) widens `connect-src` only (fetch / XHR / WebSocket). Images, fonts, scripts or
+  styles from another origin are not supported by a knob: prefer vendoring the file under `public/` (or
+  `static/`); if you truly need an origin, edit the policy line in `entrypoint.sh` (`MOSES_CSP_POLICY`;
+  `fullstack-unified`: `defaultPolicy` in `main.go`). The block is identical across templates and guarded by
+  `tools/check-vendored-runtime.sh`, so change it in every template you copy it from, or expect that check to flag it.
+- **Typical causes of a blank page / violation:** a CSS-in-JS library that injects `<style>` tags
+  (use CSS files instead), a call to a third-party API (add it as above), an inline `<script>` (move it to a file).
+- **Rule: no third-party requests unless a person decided them.** No CDN scripts, web fonts or analytics by
+  default; an agent must not add one on its own.

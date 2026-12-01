@@ -347,7 +347,10 @@ for content-hashed build outputs. Every frontend nginx (and the `fullstack-unifi
 Content-Security-Policy: `default-src 'self'; script-src 'self'; style-src 'self';
 img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none';
 base-uri 'self'; form-action 'self'`, with `frame-ancestors` (+ `report-uri`) still
-driven by `MOSES_EMBEDDING_*`. There is no inline script (the theme bootstrap is
+driven by `MOSES_EMBEDDING_*` and always enforced. The rest is sent as `Content-Security-Policy-Report-Only` by
+default in this release; `MOSES_CSP_MODE=enforce` enforces it (later default). It also allows `style-src-attr
+'unsafe-inline'` (inline `style=""` attributes only, never `<style>` blocks: UI libraries and agent code set them,
+and blocking them blanks an app). There is no inline script (the theme bootstrap is
 `theme-init.js`) and no inline style, so the policy needs no `unsafe-inline`.
 **Generated apps make no third-party requests by default**: no CDN scripts, web
 fonts or analytics (vendor the asset under `public/` instead). To call another

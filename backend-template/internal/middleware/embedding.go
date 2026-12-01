@@ -21,6 +21,7 @@ type embeddingPolicy struct {
 	cspFrameAncestors string
 	xFrameOptions     string // "" -> omit header
 	reportURI         string
+	cspMode           string // MOSES_CSP_MODE: "enforce", anything else = report-only
 }
 
 // resolvedEmbeddingPolicy is computed once at startup from env vars set by
@@ -37,17 +38,18 @@ var resolvedEmbeddingPolicy = func() embeddingPolicy {
 	}
 	allowed := os.Getenv("MOSES_EMBEDDING_ALLOWED_ANCESTORS")
 	report := os.Getenv("MOSES_EMBEDDING_REPORT_URI")
+	mode := os.Getenv("MOSES_CSP_MODE")
 
 	switch framing {
 	case "public":
-		return embeddingPolicy{cspFrameAncestors: "*", reportURI: report}
+		return embeddingPolicy{cspFrameAncestors: "*", reportURI: report, cspMode: mode}
 	case "denied":
-		return embeddingPolicy{cspFrameAncestors: "'none'", xFrameOptions: "DENY", reportURI: report}
+		return embeddingPolicy{cspFrameAncestors: "'none'", xFrameOptions: "DENY", reportURI: report, cspMode: mode}
 	default: // moses-only
 		if allowed == "" {
 			allowed = "'self'"
 		}
-		return embeddingPolicy{cspFrameAncestors: allowed, reportURI: report}
+		return embeddingPolicy{cspFrameAncestors: allowed, reportURI: report, cspMode: mode}
 	}
 }()
 
@@ -63,11 +65,21 @@ var resolvedEmbeddingPolicy = func() embeddingPolicy {
 // we attach unconditionally.
 func WithEmbeddingHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		policy := "default-src 'none'; frame-ancestors " + resolvedEmbeddingPolicy.cspFrameAncestors
-		if resolvedEmbeddingPolicy.reportURI != "" {
-			policy += "; report-uri " + resolvedEmbeddingPolicy.reportURI
+		rp := resolvedEmbeddingPolicy
+		withReport := func(p string) string {
+			if rp.reportURI != "" {
+				p += "; report-uri " + rp.reportURI
+			}
+			return p
 		}
-		w.Header().Set("Content-Security-Policy", policy)
+		if rp.cspMode == "enforce" {
+			w.Header().Set("Content-Security-Policy", withReport("default-src 'none'; frame-ancestors "+rp.cspFrameAncestors))
+		} else {
+			// Default: report-only. frame-ancestors is ignored in report-only mode, so it
+			// stays ENFORCED in its own header.
+			w.Header().Set("Content-Security-Policy", withReport("frame-ancestors "+rp.cspFrameAncestors))
+			w.Header().Set("Content-Security-Policy-Report-Only", withReport("default-src 'none'"))
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if resolvedEmbeddingPolicy.xFrameOptions != "" {
 			w.Header().Set("X-Frame-Options", resolvedEmbeddingPolicy.xFrameOptions)

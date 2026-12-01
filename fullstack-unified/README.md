@@ -131,3 +131,23 @@ health checks remain anonymous. The default body cap is 1 MiB; override
 - **Default CSP, no third-party requests.** `buildCSP` in `main.go` emits `default-src 'self'; script-src 'self'; style-src 'self'; ...` plus `frame-ancestors` from `MOSES_EMBEDDING_*`; the theme scripts are external (`static/theme-init.js`, `static/theme-toggle.js`) - no inline script/style. Add new origins deliberately (`MOSES_CSP_EXTRA_CONNECT_SRC` or `buildCSP`); vendor assets under `static/`.
 - **Tests are declared** in `moses-app.config.json` -> `validation.commands`.
 - **Empty lists are `[]`, not `null`:** return empty slices (`[]T{}`) from handlers.
+
+## Content policy (CSP) troubleshooting
+
+Your app ships with a default Content-Security-Policy: it may load scripts, styles, images, fonts and
+make requests **only from its own origin**, with no inline `<script>` and no `<style>` blocks (inline
+`style="..."` attributes are allowed, because UI libraries set them). `frame-ancestors` (who may embed the
+app) is always enforced and driven by `MOSES_EMBEDDING_*`.
+
+- **Mode:** `MOSES_CSP_MODE=report-only` (the default in this release) only *reports* violations - nothing is
+  blocked. `MOSES_CSP_MODE=enforce` blocks them; it becomes the default in a later release. Set it on the
+  app container.
+- **See violations:** open the browser console (messages start with "Content Security Policy" /
+  "[Report Only]"). If `MOSES_EMBEDDING_REPORT_URI` is set, reports are also sent there.
+- **Add an origin deliberately:** `MOSES_CSP_EXTRA_CONNECT_SRC="https://api.example.com"` (space-separated
+  `scheme://host[:port]`) widens `connect-src` only (fetch / XHR / WebSocket). Images, fonts, scripts or
+  styles from another origin are not supported by a knob: prefer vendoring the file under `static/`; if you truly need an origin, edit `defaultPolicy` in `main.go`.
+- **Typical causes of a blank page / violation:** a CSS-in-JS library that injects `<style>` tags
+  (use CSS files instead), a call to a third-party API (add it as above), an inline `<script>` (move it to a file).
+- **Rule: no third-party requests unless a person decided them.** No CDN scripts, web fonts or analytics by
+  default; an agent must not add one on its own.

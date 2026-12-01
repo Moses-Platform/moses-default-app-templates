@@ -146,8 +146,29 @@ for origin in $MOSES_CSP_EXTRA_CONNECT_SRC; do
   fi
 done
 set +f
-MOSES_CSP="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'${MOSES_CSP_IDP}${MOSES_CSP_CONNECT_EXTRA}; frame-src 'self'${MOSES_CSP_IDP}; object-src 'none'; base-uri 'self'; form-action 'self'${MOSES_CSP_IDP}; frame-ancestors ${MOSES_CSP_FRAME_ANCESTORS}; ${MOSES_CSP_REPORT_URI}"
-export MOSES_CSP
+# MOSES_CSP_MODE=report-only (default) | enforce. Report-only logs violations
+# (browser console, and report-uri when MOSES_EMBEDDING_REPORT_URI is set) without
+# blocking anything. frame-ancestors is ignored in report-only mode, so it is ALWAYS
+# sent in a separate, enforced Content-Security-Policy header. style-src-attr allows
+# inline style="" ATTRIBUTES only (UI libraries set them); <style> blocks stay blocked.
+MOSES_CSP_POLICY="default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'${MOSES_CSP_IDP}${MOSES_CSP_CONNECT_EXTRA}; frame-src 'self'${MOSES_CSP_IDP}; object-src 'none'; base-uri 'self'; form-action 'self'${MOSES_CSP_IDP}"
+MOSES_CSP_FRAMING="frame-ancestors ${MOSES_CSP_FRAME_ANCESTORS}; ${MOSES_CSP_REPORT_URI}"
+case "${MOSES_CSP_MODE:-report-only}" in
+  enforce)
+    MOSES_CSP_ENFORCED="${MOSES_CSP_POLICY}; ${MOSES_CSP_FRAMING}"
+    MOSES_CSP_REPORT_ONLY_LINE=""
+    ;;
+  report-only)
+    MOSES_CSP_ENFORCED="${MOSES_CSP_FRAMING}"
+    MOSES_CSP_REPORT_ONLY_LINE="add_header Content-Security-Policy-Report-Only \"${MOSES_CSP_POLICY}; ${MOSES_CSP_REPORT_URI}\" always;"
+    ;;
+  *)
+    echo "Unknown MOSES_CSP_MODE '${MOSES_CSP_MODE}'; using report-only" >&2
+    MOSES_CSP_ENFORCED="${MOSES_CSP_FRAMING}"
+    MOSES_CSP_REPORT_ONLY_LINE="add_header Content-Security-Policy-Report-Only \"${MOSES_CSP_POLICY}; ${MOSES_CSP_REPORT_URI}\" always;"
+    ;;
+esac
+export MOSES_CSP_ENFORCED MOSES_CSP_REPORT_ONLY_LINE
 # END shared content security policy.
 
 if [ -n "$MOSES_X_FRAME_OPTIONS" ]; then
@@ -203,7 +224,7 @@ export BACKEND_SERVICE_HOST
 export BACKEND_SERVICE_PORT
 
 # Substitute env vars into the nginx config.
-envsubst '${MOSES_MAX_BODY_BYTES} ${BACKEND_SERVICE_HOST} ${BACKEND_SERVICE_PORT} ${MOSES_BASE_PATH} ${MOSES_BASE_PATH_PREFIX} ${MOSES_CSP} ${MOSES_X_FRAME_OPTIONS_LINE} ${MOSES_SUBPATH_LOCATION_BLOCK}' \
+envsubst '${MOSES_MAX_BODY_BYTES} ${BACKEND_SERVICE_HOST} ${BACKEND_SERVICE_PORT} ${MOSES_BASE_PATH} ${MOSES_BASE_PATH_PREFIX} ${MOSES_CSP_ENFORCED} ${MOSES_CSP_REPORT_ONLY_LINE} ${MOSES_X_FRAME_OPTIONS_LINE} ${MOSES_SUBPATH_LOCATION_BLOCK}' \
   < /etc/nginx/nginx.conf.template > /tmp/nginx.conf
 
 # CHAT-pbup: render Moses-base-path meta tag into index.html so the React
