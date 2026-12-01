@@ -111,6 +111,66 @@ else
 fi
 
 # Pre-render an X-Frame-Options add_header directive (or empty line).
+# BEGIN shared content security policy (kept in sync by check-vendored-runtime.sh).
+# Default policy for a generated app: same-origin only, no inline script, no
+# third-party requests. frame-ancestors stays driven by MOSES_EMBEDDING_* above.
+# To call another origin, add it DELIBERATELY: set MOSES_CSP_EXTRA_CONNECT_SRC
+# (space-separated origins) or edit the policy below. The OIDC identity-provider
+# origin comes from MOSES_OIDC_ISSUER (origin only). Every origin is validated
+# (scheme://host[:port], no quotes/semicolons) before it can reach nginx syntax.
+: "${MOSES_OIDC_ISSUER:=}"
+: "${MOSES_CSP_EXTRA_CONNECT_SRC:=}"
+csp_origin() {
+  case "$1" in
+    https://*|http://*|wss://*|ws://*) ;;
+    *) return 1 ;;
+  esac
+  case "${1#*://}" in
+    ''|*[!A-Za-z0-9.:-]*) return 1 ;;
+  esac
+}
+MOSES_CSP_IDP=""
+idp_origin="$(printf '%s' "$MOSES_OIDC_ISSUER" | sed -n 's|^\(https\{0,1\}://[^/?#]*\).*|\1|p')"
+if [ -n "$idp_origin" ] && csp_origin "$idp_origin"; then
+  MOSES_CSP_IDP=" ${idp_origin}"
+elif [ -n "$MOSES_OIDC_ISSUER" ]; then
+  echo 'Ignoring invalid MOSES_OIDC_ISSUER for the Content-Security-Policy' >&2
+fi
+MOSES_CSP_CONNECT_EXTRA=""
+set -f
+for origin in $MOSES_CSP_EXTRA_CONNECT_SRC; do
+  if csp_origin "$origin"; then
+    MOSES_CSP_CONNECT_EXTRA="${MOSES_CSP_CONNECT_EXTRA} ${origin}"
+  else
+    echo "Ignoring invalid MOSES_CSP_EXTRA_CONNECT_SRC entry: $origin" >&2
+  fi
+done
+set +f
+# MOSES_CSP_MODE=report-only (default) | enforce. Report-only logs violations
+# (browser console, and report-uri when MOSES_EMBEDDING_REPORT_URI is set) without
+# blocking anything. frame-ancestors is ignored in report-only mode, so it is ALWAYS
+# sent in a separate, enforced Content-Security-Policy header. style-src-attr allows
+# inline style="" ATTRIBUTES only (UI libraries set them); <style> blocks stay blocked.
+MOSES_CSP_POLICY="default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'${MOSES_CSP_IDP}${MOSES_CSP_CONNECT_EXTRA}; frame-src 'self'${MOSES_CSP_IDP}; object-src 'none'; base-uri 'self'; form-action 'self'${MOSES_CSP_IDP}"
+MOSES_CSP_FRAMING="frame-ancestors ${MOSES_CSP_FRAME_ANCESTORS}; ${MOSES_CSP_REPORT_URI}"
+case "${MOSES_CSP_MODE:-report-only}" in
+  enforce)
+    MOSES_CSP_ENFORCED="${MOSES_CSP_POLICY}; ${MOSES_CSP_FRAMING}"
+    MOSES_CSP_REPORT_ONLY_LINE=""
+    ;;
+  report-only)
+    MOSES_CSP_ENFORCED="${MOSES_CSP_FRAMING}"
+    MOSES_CSP_REPORT_ONLY_LINE="add_header Content-Security-Policy-Report-Only \"${MOSES_CSP_POLICY}; ${MOSES_CSP_REPORT_URI}\" always;"
+    ;;
+  *)
+    echo "Unknown MOSES_CSP_MODE '${MOSES_CSP_MODE}'; using report-only" >&2
+    MOSES_CSP_ENFORCED="${MOSES_CSP_FRAMING}"
+    MOSES_CSP_REPORT_ONLY_LINE="add_header Content-Security-Policy-Report-Only \"${MOSES_CSP_POLICY}; ${MOSES_CSP_REPORT_URI}\" always;"
+    ;;
+esac
+export MOSES_CSP_ENFORCED MOSES_CSP_REPORT_ONLY_LINE
+# END shared content security policy.
+
 if [ -n "$MOSES_X_FRAME_OPTIONS" ]; then
   MOSES_X_FRAME_OPTIONS_LINE="add_header X-Frame-Options \"${MOSES_X_FRAME_OPTIONS}\" always;"
 else
@@ -164,7 +224,7 @@ export BACKEND_SERVICE_HOST
 export BACKEND_SERVICE_PORT
 
 # Substitute env vars into the nginx config.
-envsubst '${MOSES_MAX_BODY_BYTES} ${BACKEND_SERVICE_HOST} ${BACKEND_SERVICE_PORT} ${MOSES_BASE_PATH} ${MOSES_BASE_PATH_PREFIX} ${MOSES_CSP_FRAME_ANCESTORS} ${MOSES_CSP_REPORT_URI} ${MOSES_X_FRAME_OPTIONS_LINE} ${MOSES_SUBPATH_LOCATION_BLOCK}' \
+envsubst '${MOSES_MAX_BODY_BYTES} ${BACKEND_SERVICE_HOST} ${BACKEND_SERVICE_PORT} ${MOSES_BASE_PATH} ${MOSES_BASE_PATH_PREFIX} ${MOSES_CSP_ENFORCED} ${MOSES_CSP_REPORT_ONLY_LINE} ${MOSES_X_FRAME_OPTIONS_LINE} ${MOSES_SUBPATH_LOCATION_BLOCK}' \
   < /etc/nginx/nginx.conf.template > /tmp/nginx.conf
 
 # CHAT-pbup: render Moses-base-path meta tag into index.html so the React

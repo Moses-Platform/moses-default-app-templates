@@ -431,10 +431,24 @@ nginx sends `nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`,
 hides its version, and applies immutable one-year caching only to
 `/assets/<name>-<hash>.<extension>` (Vite's content-hash naming convention).
 Unhashed public files and HTML revalidate. Reserve that naming convention
-for content-hashed build outputs. CSP remains `frame-ancestors`: a generic
-`script-src` / `connect-src` policy would break the inline theme bootstrap,
-Moses SDK connections, or app-specific resources. Set an app-specific CSP
-with nonces/hashes and explicit connection origins when those are known.
+for content-hashed build outputs. Every frontend nginx (and the `fullstack-unified` Go server) sends a default
+Content-Security-Policy: `default-src 'self'; script-src 'self'; style-src 'self';
+img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none';
+base-uri 'self'; form-action 'self'`, with `frame-ancestors` (+ `report-uri`) still
+driven by `MOSES_EMBEDDING_*` and always enforced. The rest is sent as `Content-Security-Policy-Report-Only` by
+default in this release; `MOSES_CSP_MODE=enforce` enforces it (later default). It also allows `style-src-attr
+'unsafe-inline'` (inline `style=""` attributes only, never `<style>` blocks: UI libraries and agent code set them,
+and blocking them blanks an app). There is no inline script (the theme bootstrap is
+`theme-init.js`) and no inline style, so the policy needs no `unsafe-inline`.
+**Generated apps make no third-party requests by default**: no CDN scripts, web
+fonts or analytics (vendor the asset under `public/` instead). To call another
+origin, add it deliberately: set `MOSES_CSP_EXTRA_CONNECT_SRC` (space-separated
+`scheme://host[:port]` origins, `connect-src` only) or edit the shared policy block
+in `entrypoint.sh` (kept identical across the five frontends by
+`tools/check-vendored-runtime.sh`). `fullstack-oidc` adds the identity-provider
+origin from `MOSES_OIDC_ISSUER` to `connect-src`, `frame-src` and `form-action`
+(the silent-SSO iframe follows the redirect to it). `tests/test_nginx_entrypoint.sh`
+asserts the rendered policy; `tests/test_no_third_party.py` scans sources and `dist/`.
 
 ## Test surface
 
@@ -482,7 +496,7 @@ references and signing-key source ordering, and exercises value overrides
 Parity runs these checks; Helm rendering is skipped explicitly if Helm is absent.
 
 The `tools/check-vendored-*.sh` gates (csrf, browser-logger, mosesproxy,
-base-path, runtime) additionally keep each template's vendored copies in sync.
+base-path, error-boundary, runtime) additionally keep each template's vendored copies in sync.
 Runtime middleware uses `backend-template` (body limits) and `fullstack-chat`
 (logging) as canonical copies; the other gates use `shared/` sources.
 Runtime parity runs from the template-parity job; the existing shared-source
@@ -518,7 +532,7 @@ exact toolchain lock. Older developer toolchains must upgrade (or allow Go
 toolchain selection). The Docker builder selects the versioned image above.
 
 Frontend builders use `node:26.13.1-alpine3.24`, with CI reading the same
-Node patch from `.node-version`; nginx uses the stable `nginx:1.30.7-alpine3.24`.
+Node patch from `.node-version`; nginx uses the stable `nginx:1.30.8-alpine3.24`.
 Parity rules 5 and 15 check these image tags, `npm ci` in each frontend
 Dockerfile, shared direct-dependency versions, and package/lockfile agreement.
 The Dockerfile check guards against regressions to `npm install`; it does not
@@ -543,3 +557,20 @@ vendored copies (`*/src/moses-browser-logger.ts` plus the vanilla-JS port
 `validate_env_test.go`, `main_test.go`,
 `moses_proxy_integration_test.go`) are licensed under the Business Source
 License 1.1 (BSL-1.1), as marked in their headers.
+
+## Rules every generated app inherits
+
+- **Tests are declared.** Each `moses-app.config.json` carries
+  `validation.commands` (`go vet`/`go test ./...`, `npm run lint`/`npm test`); the
+  platform reads that block to know the app is testable
+  (`backend/internal/services/dependency_policy.go`: no `tests` and no
+  `validation` means dependency updates are labelled untested).
+  `tests/test_declared_tests.py` keeps it true for every template. Keep the commands
+  working when you restructure.
+- **A render error never blanks the page.** Every frontend mounts the shared
+  `src/components/ErrorBoundary.tsx` (canonical: `shared/error-boundary/`) outside
+  all providers in `main.tsx`. It only catches render errors; handle async/event
+  errors where they happen.
+- **Lists are `[]`, never `null`.** Go: return empty slices (`[]T{}`), never a nil
+  slice, from API responses. Frontend: pass response lists through `asList()`
+  (`src/api/client.ts`). `fullstack-oidc` `/api/v1/me` always returns `roles: []`.

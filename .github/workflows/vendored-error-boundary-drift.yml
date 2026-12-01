@@ -1,0 +1,24 @@
+name: Vendored error-boundary drift check
+on:
+  pull_request:
+    paths:
+      - 'shared/error-boundary/**'
+      - '**/src/components/ErrorBoundary*.tsx'
+      - '**/src/main.tsx'
+      - 'tools/check-vendored-error-boundary.sh'
+  push:
+    branches: [main]
+    paths:
+      - 'shared/error-boundary/**'
+      - '**/src/components/ErrorBoundary*.tsx'
+      - '**/src/main.tsx'
+      - 'tools/check-vendored-error-boundary.sh'
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: ./tools/check-vendored-error-boundary.sh

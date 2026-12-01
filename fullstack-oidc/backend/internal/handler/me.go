@@ -23,6 +23,12 @@ import (
 func Me(w http.ResponseWriter, r *http.Request) {
 	id := oidcauth.IdentityFrom(r.Context())
 
+	// A nil slice encodes as JSON null; the SPA needs `[]` (see me_test.go).
+	roles := id.Roles
+	if roles == nil {
+		roles = []string{}
+	}
+
 	resp := map[string]any{
 		"authenticated": id.Authenticated,
 		"source":        id.Source,
@@ -30,7 +36,7 @@ func Me(w http.ResponseWriter, r *http.Request) {
 		"email":         id.Email,
 		"name":          id.Name,
 		"username":      id.Username,
-		"roles":         id.Roles,
+		"roles":         roles,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)

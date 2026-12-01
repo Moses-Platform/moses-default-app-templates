@@ -422,3 +422,21 @@ another verified authentication mechanism for protected features. Public
 health checks remain anonymous. The default body cap is 1 MiB; override
 `MOSES_MAX_BODY_BYTES` with a positive byte count and handle
 `*http.MaxBytesError` as 413 before side effects.
+
+## Security headers, tests and error handling (generated-app rules)
+
+- **API responses carry `Content-Security-Policy: default-src 'none'; frame-ancestors ...`** (framing from `MOSES_EMBEDDING_*`) and `X-Content-Type-Options: nosniff`; an API never needs to load anything.
+- **Tests are declared** in `moses-app.config.json` -> `validation.commands` (`go vet`, `go test ./...`); keep them passing.
+- **Empty lists are `[]`, not `null`:** return empty slices (`[]T{}`) from handlers - a nil slice encodes as `null` and crashes SPAs that `.map` it.
+
+## Content policy (CSP) troubleshooting
+
+This API sends `Content-Security-Policy: default-src 'none'` (it never needs to load anything) plus an always-enforced
+`frame-ancestors` driven by `MOSES_EMBEDDING_*`.
+
+- **Mode:** `MOSES_CSP_MODE=report-only` (default in this release) only reports; `MOSES_CSP_MODE=enforce` enforces it
+  (later default).
+- **See violations:** browser console / `MOSES_EMBEDDING_REPORT_URI` when set.
+- **Add an origin deliberately:** edit the policy in `internal/middleware/embedding.go`; if you serve HTML from this
+  service, use `fullstack-unified` as the reference.
+- **Rule: no third-party requests unless a person decided them.**

@@ -46,6 +46,13 @@ export function getErrorMessage(e: unknown): string {
   return 'Unexpected error';
 }
 
+// A Go nil slice encodes as JSON `null`, not `[]`. Pass every list from an API
+// response through asList at the transport boundary so components can always
+// `.map` it — a crash on null renders a blank page.
+export function asList<T>(list: T[] | null | undefined): T[] {
+  return Array.isArray(list) ? list : [];
+}
+
 // Build a rich error from a non-2xx response, surfacing the server's body
 // (the Go backend uses http.Error with meaningful plaintext) instead of the
 // generic statusText.
@@ -100,7 +107,9 @@ export async function getMe(signal?: AbortSignal): Promise<MeResponse | null> {
   });
   if (resp.status === 401) return null;
   if (!resp.ok) return failure(resp);
-  return resp.json() as Promise<MeResponse>;
+  const me = (await resp.json()) as MeResponse;
+  // Defence in depth: never hand the app a null/missing list (blank-page crash).
+  return { ...me, roles: asList(me.roles) };
 }
 
 // ---- your endpoints below ---------------------------------------------
